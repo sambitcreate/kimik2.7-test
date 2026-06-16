@@ -9,6 +9,23 @@ function formatTime(date, timeZone) {
   }).format(date)
 }
 
+function formatOffset(date, timeZone) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    hour: '2-digit',
+    timeZone,
+    timeZoneName: 'shortOffset',
+  })
+
+  return formatter.formatToParts(date).find((part) => part.type === 'timeZoneName')?.value ?? ''
+}
+
+function getClock(date, timeZone) {
+  return {
+    time: formatTime(date, timeZone),
+    offset: formatOffset(date, timeZone),
+  }
+}
+
 export function useLiveClock() {
   const [now, setNow] = useState(() => new Date())
 
@@ -20,7 +37,7 @@ export function useLiveClock() {
   }, [])
 
   return {
-    london: formatTime(now, 'Europe/London'),
-    auckland: formatTime(now, 'Pacific/Auckland'),
+    newYork: getClock(now, 'America/New_York'),
+    newDelhi: getClock(now, 'Asia/Kolkata'),
   }
 }

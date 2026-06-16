@@ -44,24 +44,180 @@ function truncateTitle(title, max = 18) {
   return `${title.slice(0, max - 1).trim()}…`
 }
 
+function drawRoundRect(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.lineTo(x + width - r, y)
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r)
+  ctx.lineTo(x + width, y + height - r)
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height)
+  ctx.lineTo(x + r, y + height)
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r)
+  ctx.lineTo(x, y + r)
+  ctx.quadraticCurveTo(x, y, x + r, y)
+  ctx.closePath()
+}
+
+function makeLabelTexture(width, height, draw) {
+  const canvas = document.createElement('canvas')
+  const scale = Math.min(window.devicePixelRatio || 1, 2)
+  canvas.width = width * scale
+  canvas.height = height * scale
+
+  const ctx = canvas.getContext('2d')
+  ctx.scale(scale, scale)
+  ctx.clearRect(0, 0, width, height)
+  draw(ctx, width, height)
+
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.minFilter = THREE.LinearFilter
+  texture.magFilter = THREE.LinearFilter
+  texture.generateMipmaps = false
+  return texture
+}
+
+function fitFontSize(ctx, text, maxWidth, maxSize, minSize, font) {
+  let size = maxSize
+  while (size > minSize) {
+    ctx.font = font(size)
+    if (ctx.measureText(text).width <= maxWidth) break
+    size -= 1
+  }
+  return size
+}
+
+function drawTagPills(ctx, tags, centerX, centerY, maxWidth, fontSize = 19) {
+  const visibleTags = tags.slice(0, 3).map((tag) => tag.toUpperCase())
+  if (!visibleTags.length) return
+
+  ctx.font = `800 ${fontSize}px Manrope, sans-serif`
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'center'
+
+  const gap = 12
+  const paddingX = 22
+  let pillWidths = visibleTags.map((tag) => Math.ceil(ctx.measureText(tag).width + paddingX * 2))
+  let totalWidth = pillWidths.reduce((sum, width) => sum + width, 0) + gap * (pillWidths.length - 1)
+
+  if (totalWidth > maxWidth) {
+    const ratio = maxWidth / totalWidth
+    pillWidths = pillWidths.map((width) => width * ratio)
+    totalWidth = maxWidth
+  }
+
+  let x = centerX - totalWidth / 2
+  visibleTags.forEach((tag, index) => {
+    const width = pillWidths[index]
+    const height = fontSize * 2.15
+
+    ctx.fillStyle = 'rgba(5, 5, 7, 0.88)'
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
+    ctx.lineWidth = 1.5
+    drawRoundRect(ctx, x, centerY - height / 2, width, height, height / 2)
+    ctx.fill()
+    ctx.stroke()
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'
+    ctx.fillText(tag, x + width / 2, centerY + 1, Math.max(24, width - paddingX))
+    x += width + gap
+  })
+}
+
+function createTopTagsTexture(tags, compact = false) {
+  return makeLabelTexture(760, 110, (ctx, width, height) => {
+    drawTagPills(ctx, tags, width / 2, height / 2, width - 42, compact ? 17 : 19)
+  })
+}
+
+function createTitleTexture(project, compact = false) {
+  return makeLabelTexture(920, 150, (ctx, width, height) => {
+    const title = truncateTitle(project.title, compact ? 18 : 26).toUpperCase()
+    const titleFont = (size) => `800 ${size}px Syne, sans-serif`
+    const fontSize = fitFontSize(ctx, title, width - 72, compact ? 34 : 42, compact ? 20 : 24, titleFont)
+    const hasExtraTags = project.tags.length > 2
+
+    ctx.font = titleFont(fontSize)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)'
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)'
+    ctx.shadowBlur = 16
+    ctx.fillText(title, width / 2, hasExtraTags ? height * 0.34 : height * 0.5, width - 72)
+
+    ctx.shadowBlur = 0
+    if (hasExtraTags) {
+      drawTagPills(ctx, project.tags.slice(2), width / 2, height * 0.74, width - 92, compact ? 12 : 14)
+    }
+  })
+}
+
+function createFloatingLabelTexture(label) {
+  return makeLabelTexture(620, 82, (ctx, width, height) => {
+    ctx.font = '800 25px "Courier New", monospace'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)'
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.9)'
+    ctx.shadowBlur = 14
+    ctx.fillText(label.toUpperCase(), width / 2, height / 2, width - 28)
+  })
+}
+
+function createTexturePlane(texture, width, height, opacity = 1) {
+  const geometry = new THREE.PlaneGeometry(width, height)
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    opacity,
+    depthTest: true,
+    depthWrite: false,
+    toneMapped: false,
+  })
+
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.renderOrder = 3
+  return mesh
+}
+
 /** Match reference gallery: 3 curved rows, columns expand with project count. */
 function computeGalleryLayout(count) {
   const rows = 3
   const cols = Math.max(1, Math.ceil(count / rows))
-  const density = Math.max(cols / 4, rows / 3)
-  const cardScale = Math.min(1, 1.08 / Math.sqrt(density))
+  const density = Math.max(0, cols - 7)
+  const cardScale = Math.max(0.72, 0.92 - density * 0.04)
+  const cardWidth = 3.72 * cardScale
+  const mediaWidth = 3 * cardScale
+  const mediaHeight = 1.78 * cardScale
+  const topLabelHeight = 0.5 * cardScale
+  const titleLabelHeight = 0.66 * cardScale
+  const cardHeight = mediaHeight + topLabelHeight + titleLabelHeight + 0.42 * cardScale
 
   return {
     rows,
     cols,
-    cardWidth: 2.4 * cardScale,
-    cardHeight: 3.2 * cardScale,
-    radius: 13 + Math.max(0, cols - 4) * 0.55,
-    thetaSpan: Math.PI * (1.35 + Math.max(0, cols - 4) * 0.22),
-    phiSpan: Math.PI / 4.2,
-    tagOffsetY: 1.55 * cardScale + 0.35,
-    titleOffsetY: -(1.55 * cardScale + 0.55),
+    cardWidth,
+    cardHeight,
+    mediaWidth,
+    mediaHeight,
+    topLabelHeight,
+    titleLabelHeight,
+    radius: 13.2 + Math.max(0, cols - 8) * 0.3,
+    thetaSpan: Math.min(Math.PI * 0.66, Math.PI * (0.5 + cols * 0.016)),
+    phiSpan: Math.PI / 5.9,
+    frameOffsetY: (topLabelHeight - titleLabelHeight) * 0.45,
+    topLabelY: mediaHeight / 2 + topLabelHeight * 0.62,
+    titleLabelY: -mediaHeight / 2 - titleLabelHeight * 0.56,
+    labelZ: 0.045,
   }
+}
+
+function getCameraFov(width, height = window.innerHeight) {
+  if (width < 640) return 92
+  if (width < 920) return 84
+  if (width / height > 1.45) return 76
+  return 72
 }
 
 function App() {
@@ -85,7 +241,7 @@ function App() {
   const [contactOpen, setContactOpen] = useState(false)
   const [toast, setToast] = useState(null)
 
-  const { london, auckland } = useLiveClock()
+  const { newYork, newDelhi } = useLiveClock()
   const { showHint, dismissHint } = useFirstVisitHint()
 
   const sceneRef = useRef(null)
@@ -94,8 +250,8 @@ function App() {
   const cardGroupRef = useRef(null)
   const cardsRef = useRef([])
   const floatingRefs = useRef([])
-  const raycasterRef = useRef(new THREE.Raycaster())
-  const mouseRef = useRef(new THREE.Vector2(-999, -999))
+  const raycasterRef = useRef(null)
+  const mouseRef = useRef(null)
   const targetRotationRef = useRef(0)
   const currentRotationRef = useRef(0)
   const isDraggingRef = useRef(false)
@@ -104,6 +260,11 @@ function App() {
   const pointerDownYRef = useRef(0)
   const hoveredCardRef = useRef(null)
   const detailOpenRef = useRef(false)
+  const detailProjectRef = useRef(detailProject)
+  const contactOpenRef = useRef(contactOpen)
+  const filterOpenRef = useRef(filterOpen)
+  const activeNavRef = useRef(activeNav)
+  const viewModeRef = useRef(viewMode)
   const filterInitializedRef = useRef(false)
   const reducedMotionRef = useRef(false)
 
@@ -111,12 +272,30 @@ function App() {
     () => projects.filter((p) => !activeFilter || p.tags.includes(activeFilter)),
     [activeFilter]
   )
+  const filteredProjectsRef = useRef(filteredProjects)
+
+  if (raycasterRef.current === null) {
+    raycasterRef.current = new THREE.Raycaster()
+  }
+
+  if (mouseRef.current === null) {
+    mouseRef.current = new THREE.Vector2(-999, -999)
+  }
 
   const matchCount = filteredProjects.length
 
   useEffect(() => {
     detailOpenRef.current = !!detailProject
-  }, [detailProject])
+    detailProjectRef.current = detailProject
+    contactOpenRef.current = contactOpen
+    filterOpenRef.current = filterOpen
+    filteredProjectsRef.current = filteredProjects
+  }, [contactOpen, detailProject, filterOpen, filteredProjects])
+
+  useEffect(() => {
+    activeNavRef.current = activeNav
+    viewModeRef.current = viewMode
+  }, [activeNav, viewMode])
 
   useEffect(() => {
     reducedMotionRef.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -195,28 +374,30 @@ function App() {
   }
 
   const navigateDetail = useCallback((dir) => {
-    if (!detailProject) return
-    const idx = filteredProjects.findIndex((p) => p.id === detailProject.id)
+    const currentProject = detailProjectRef.current
+    const currentProjects = filteredProjectsRef.current
+    if (!currentProject || !currentProjects.length) return
+    const idx = currentProjects.findIndex((p) => p.id === currentProject.id)
     if (idx === -1) return
-    const next = (idx + dir + filteredProjects.length) % filteredProjects.length
-    setDetailProject(filteredProjects[next])
-  }, [detailProject, filteredProjects])
+    const next = (idx + dir + currentProjects.length) % currentProjects.length
+    setDetailProject(currentProjects[next])
+  }, [])
 
   useEffect(() => {
     function onKey(e) {
       if (e.key === 'Escape') {
-        if (contactOpen) setContactOpen(false)
-        else if (detailProject) setDetailProject(null)
-        else if (filterOpen) setFilterOpen(false)
+        if (contactOpenRef.current) setContactOpen(false)
+        else if (detailProjectRef.current) setDetailProject(null)
+        else if (filterOpenRef.current) setFilterOpen(false)
         return
       }
-      if (!detailProject) return
+      if (!detailProjectRef.current) return
       if (e.key === 'ArrowLeft') navigateDetail(-1)
       if (e.key === 'ArrowRight') navigateDetail(1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [contactOpen, detailProject, filterOpen, navigateDetail])
+  }, [navigateDetail])
 
   useEffect(() => {
     const coarse = window.matchMedia('(pointer: coarse)').matches
@@ -244,13 +425,14 @@ function App() {
 
     const w = container.clientWidth
     const h = container.clientHeight
+    const compactScene = w < 640
 
     const scene = new THREE.Scene()
     scene.background = new THREE.Color(0x050507)
     scene.fog = new THREE.FogExp2(0x050507, 0.011)
     sceneRef.current = scene
 
-    const camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 100)
+    const camera = new THREE.PerspectiveCamera(getCameraFov(w, h), w / h, 0.1, 100)
     camera.position.set(0, 0, 0)
     cameraRef.current = camera
 
@@ -258,7 +440,7 @@ function App() {
     renderer.setSize(w, h)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
     container.appendChild(renderer.domElement)
     rendererRef.current = renderer
 
@@ -288,18 +470,26 @@ function App() {
       cols,
       cardWidth,
       cardHeight,
+      mediaWidth,
+      mediaHeight,
+      topLabelHeight,
+      titleLabelHeight,
       radius,
       thetaSpan,
       phiSpan,
-      tagOffsetY,
-      titleOffsetY,
+      frameOffsetY,
+      topLabelY,
+      titleLabelY,
+      labelZ,
     } = layout
 
-    const geometry = createRoundedPlaneGeometry(cardWidth, cardHeight, 0.22 * (cardWidth / 2.4), 12)
-    const backingMaterial = new THREE.MeshBasicMaterial({
-      color: 0x0a0a0c,
+    const mediaGeometry = createRoundedPlaneGeometry(mediaWidth, mediaHeight, 0.18 * (mediaWidth / 2.82), 12)
+    const frameGeometry = createRoundedPlaneGeometry(cardWidth, cardHeight, 0.2 * (cardWidth / 3.2), 14)
+    const frameMaterial = new THREE.MeshBasicMaterial({
+      color: 0x050507,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
     })
 
     const textureLoader = new THREE.TextureLoader()
@@ -315,6 +505,7 @@ function App() {
       }
 
       const texture = textureLoader.load(project.thumb, onLoad, undefined, onLoad)
+      texture.colorSpace = THREE.SRGBColorSpace
       texture.minFilter = THREE.LinearFilter
       texture.magFilter = THREE.LinearFilter
 
@@ -326,14 +517,26 @@ function App() {
         transparent: true,
       })
 
-      const mesh = new THREE.Mesh(geometry, material)
+      const mesh = new THREE.Mesh(mediaGeometry, material)
       mesh.castShadow = true
       mesh.receiveShadow = true
 
-      const backing = new THREE.Mesh(geometry, backingMaterial.clone())
-      backing.scale.set(1.05, 1.05, 1.05)
-      backing.position.z = 0.06
-      mesh.add(backing)
+      const frame = new THREE.Mesh(frameGeometry, frameMaterial.clone())
+      frame.position.set(0, frameOffsetY, -0.035)
+      frame.renderOrder = -1
+      mesh.add(frame)
+
+      const topTagsTexture = createTopTagsTexture(project.tags.slice(0, 2), compactScene)
+      topTagsTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
+      const topTagsMesh = createTexturePlane(topTagsTexture, cardWidth * (compactScene ? 0.62 : 0.78), topLabelHeight, 0.98)
+      topTagsMesh.position.set(0, topLabelY, labelZ)
+      mesh.add(topTagsMesh)
+
+      const titleTexture = createTitleTexture(project, compactScene)
+      titleTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
+      const titleMesh = createTexturePlane(titleTexture, cardWidth * (compactScene ? 0.7 : 0.9), titleLabelHeight, 0.98)
+      titleMesh.position.set(0, titleLabelY, labelZ)
+      mesh.add(titleMesh)
 
       const row = Math.floor(i / cols)
       const col = i % cols
@@ -360,24 +563,6 @@ function App() {
 
       cardGroup.add(mesh)
       cardMeshes.push(mesh)
-
-      const tagsOverlay = document.createElement('div')
-      tagsOverlay.className = 'card-overlay card-overlay-tags'
-      tagsOverlay.innerHTML = `
-        <div class="card-tags-row">${project.tags.slice(0, 2).map((t) => `<span class="tag-pill">${t}</span>`).join('')}</div>
-      `
-      tagsRef.current?.appendChild(tagsOverlay)
-
-      const titleOverlay = document.createElement('div')
-      titleOverlay.className = 'card-overlay card-overlay-title'
-      titleOverlay.innerHTML = `
-        <div class="card-title">${truncateTitle(project.title)}</div>
-        ${project.tags.length > 2 ? `<div class="card-tags-row card-tags-below">${project.tags.slice(2).map((t) => `<span class="tag-pill tag-pill-muted">${t}</span>`).join('')}</div>` : ''}
-      `
-      tagsRef.current?.appendChild(titleOverlay)
-
-      mesh.userData.tagsOverlayEl = tagsOverlay
-      mesh.userData.titleOverlayEl = titleOverlay
 
       if (skipStagger) {
         mesh.scale.set(1, 1, 1)
@@ -407,59 +592,18 @@ function App() {
       const y = r * Math.sin(phi)
       const z = -r * Math.cos(phi) * Math.cos(theta)
 
-      const labelEl = document.createElement('div')
-      labelEl.className = 'floating-label'
-      labelEl.textContent = label
-      tagsRef.current?.appendChild(labelEl)
+      const labelTexture = createFloatingLabelTexture(label)
+      labelTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
+      const labelWidth = Math.max(1, Math.min(2.3, label.length * 0.15))
+      const labelMesh = createTexturePlane(labelTexture, labelWidth, 0.28, 0.6)
+      labelMesh.position.set(x, y, z)
+      labelMesh.lookAt(0, 0, 0)
+      labelMesh.rotation.z += Math.sin(i * 1.7) * 0.08
+      cardGroup.add(labelMesh)
 
-      labelMeshes.push({ el: labelEl, pos: new THREE.Vector3(x, y, z) })
+      labelMeshes.push(labelMesh)
     })
     floatingRefs.current = labelMeshes
-
-    const worldPos = new THREE.Vector3()
-    const worldQuat = new THREE.Quaternion()
-
-    function placeOverlay(mesh, offsetY, el) {
-      mesh.getWorldPosition(worldPos)
-      mesh.getWorldQuaternion(worldQuat)
-
-      const offset = new THREE.Vector3(0, offsetY, 0.08).applyQuaternion(worldQuat)
-      const projected = worldPos.clone().add(offset)
-      projected.project(camera)
-
-      const x = (projected.x * 0.5 + 0.5) * window.innerWidth
-      const y = (-projected.y * 0.5 + 0.5) * window.innerHeight
-
-      el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
-      el.classList.add('visible')
-
-      const inFront = projected.z < 1
-      const dist = worldPos.distanceTo(camera.position)
-      const opacity = inFront ? Math.max(0.2, Math.min(1, 1 - (dist - 10) / 8)) : 0
-      el.style.opacity = hoveredCardRef.current === mesh ? 1 : opacity
-    }
-
-    function projectOverlays() {
-      cardMeshes.forEach((mesh) => {
-        if (!mesh.visible) {
-          mesh.userData.tagsOverlayEl?.classList.remove('visible')
-          mesh.userData.titleOverlayEl?.classList.remove('visible')
-          return
-        }
-
-        placeOverlay(mesh, tagOffsetY, mesh.userData.tagsOverlayEl)
-        placeOverlay(mesh, titleOffsetY, mesh.userData.titleOverlayEl)
-      })
-
-      labelMeshes.forEach(({ el, pos }) => {
-        const p = pos.clone().applyMatrix4(cardGroup.matrixWorld)
-        p.project(camera)
-        const x = (p.x * 0.5 + 0.5) * window.innerWidth
-        const y = (-p.y * 0.5 + 0.5) * window.innerHeight
-        el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
-        el.style.opacity = p.z < 1 ? 0.65 : 0
-      })
-    }
 
     let frameId = 0
 
@@ -507,7 +651,6 @@ function App() {
         cursorLabelRef.current?.classList.remove('active')
       }
 
-      projectOverlays()
       renderer.render(scene, camera)
     }
 
@@ -564,7 +707,7 @@ function App() {
         const target = e.target
         const isCanvas = target.tagName === 'CANVAS'
         const isOverlay = target.closest('#tags-layer')
-        if ((isCanvas || isOverlay) && hoveredCardRef.current && !detailOpenRef.current && activeNav === 'work' && viewMode === 'sphere') {
+        if ((isCanvas || isOverlay) && hoveredCardRef.current && !detailOpenRef.current && activeNavRef.current === 'work' && viewModeRef.current === 'sphere') {
           setDetailProject(hoveredCardRef.current.userData.project)
         }
       }
@@ -595,7 +738,7 @@ function App() {
       const touch = e.changedTouches[0]
       const dx = Math.abs(touch.clientX - pointerDownXRef.current)
       const dy = Math.abs(touch.clientY - pointerDownYRef.current)
-      if (dx < 8 && dy < 8 && hoveredCardRef.current && !detailOpenRef.current && activeNav === 'work' && viewMode === 'sphere') {
+      if (dx < 8 && dy < 8 && hoveredCardRef.current && !detailOpenRef.current && activeNavRef.current === 'work' && viewModeRef.current === 'sphere') {
         setDetailProject(hoveredCardRef.current.userData.project)
       }
     }
@@ -604,6 +747,7 @@ function App() {
       const w2 = container.clientWidth
       const h2 = container.clientHeight
       camera.aspect = w2 / h2
+      camera.fov = getCameraFov(w2, h2)
       camera.updateProjectionMatrix()
       renderer.setSize(w2, h2)
     }
@@ -614,7 +758,7 @@ function App() {
     container.addEventListener('wheel', onWheel, { passive: true })
     container.addEventListener('touchstart', onTouchStart, { passive: true })
     container.addEventListener('touchmove', onTouchMove, { passive: true })
-    container.addEventListener('touchend', onTouchEnd)
+    container.addEventListener('touchend', onTouchEnd, { passive: true })
     window.addEventListener('resize', onResize)
 
     const tagsLayer = tagsRef.current
@@ -719,8 +863,8 @@ function App() {
 
         <div className="top-right">
           <div className="location-time">
-            <div><span className="dot" /> LONDON, UK <span className="time">{london} GMT+1</span></div>
-            <div>AUCKLAND, NZ <span className="time">{auckland} GMT+12</span></div>
+            <div><span className="dot" /> NEW YORK, US <span className="time">{newYork.time} {newYork.offset}</span></div>
+            <div>NEW DELHI, IN <span className="time">{newDelhi.time} {newDelhi.offset}</span></div>
           </div>
           <button type="button" className="btn-cta" onClick={() => setContactOpen(true)}>Let&apos;s Talk</button>
         </div>
@@ -813,7 +957,7 @@ function App() {
 
       <ContactModal open={contactOpen} onClose={() => setContactOpen(false)} />
 
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && <output className="toast">{toast}</output>}
 
       <div className={`hint ${showHint ? 'mobile-hint' : ''}`}>
         {showHint ? 'Swipe to explore · Tap a card' : 'Drag or scroll to explore · Click to open'}

@@ -1144,6 +1144,51 @@ textarea:focus-visible {
   .role-card { flex-direction: column; align-items: flex-start; }
 }
 
+@media (max-width: 560px) {
+  .top-bar { padding: 14px 16px; }
+  .top-left,
+  .top-right { gap: 12px; }
+  .logo-icon,
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .sound-status {
+    gap: 8px;
+    padding: 8px 4px;
+    font-size: 10px;
+  }
+  .btn-cta {
+    padding: 12px 18px;
+    font-size: 12px;
+  }
+  .bottom-bar {
+    left: 12px;
+    right: 12px;
+    gap: 6px;
+    padding: 8px;
+  }
+  .bottom-left { gap: 4px; }
+  .nav-pills {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px;
+  }
+  .nav-pill {
+    padding: 8px 9px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+  }
+  .filter-btn {
+    flex-shrink: 0;
+    padding: 9px 10px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .marquee { animation: none; }
   .loader-text { animation: none; opacity: 1; }
