@@ -80,7 +80,8 @@ textarea:focus-visible {
   z-index: 10;
   pointer-events: none;
   overflow: hidden;
-  background: radial-gradient(ellipse at center, transparent 40%, rgba(5, 5, 7, 0.45) 100%);
+  background:
+    radial-gradient(ellipse 85% 70% at 50% 45%, transparent 35%, rgba(5, 5, 7, 0.35) 72%, rgba(5, 5, 7, 0.72) 100%);
 }
 
 #tags-layer.hidden {
@@ -93,21 +94,35 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   transform: translate(-50%, -50%);
   opacity: 0;
   transition: opacity 0.35s var(--ease-out);
   will-change: transform, opacity;
   text-align: center;
+  pointer-events: none;
 }
 
 .card-overlay.visible { opacity: 1; }
+
+.card-overlay-tags {
+  gap: 6px;
+}
+
+.card-overlay-title {
+  gap: 10px;
+  max-width: min(190px, 28vw);
+}
 
 .card-tags-row {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   justify-content: center;
+}
+
+.card-tags-below {
+  margin-top: 2px;
 }
 
 .tag-pill {
@@ -125,17 +140,25 @@ textarea:focus-visible {
   font-family: 'Manrope', sans-serif;
 }
 
+.tag-pill-muted {
+  opacity: 0.82;
+  font-size: 8px;
+  padding: 5px 9px;
+}
+
 .card-title {
   font-family: 'Syne', sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--fg);
   text-shadow: 0 2px 14px rgba(0,0,0,0.7);
-  white-space: normal;
-  max-width: 180px;
-  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  line-height: 1.25;
 }
 
 .floating-label {
