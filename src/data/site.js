@@ -12,7 +12,7 @@ export const aboutContent = {
     { value: '12+', label: 'Years' },
     { value: '48', label: 'Team' },
     { value: '2', label: 'Studios' },
-    { value: '140+', label: 'Projects' },
+    { value: '30', label: 'Projects' },
   ],
 }
 
