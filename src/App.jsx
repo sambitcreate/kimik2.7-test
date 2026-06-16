@@ -39,6 +39,31 @@ function getCardMesh(object) {
   return null
 }
 
+function truncateTitle(title, max = 18) {
+  if (title.length <= max) return title
+  return `${title.slice(0, max - 1).trim()}…`
+}
+
+/** Match reference gallery: 3 curved rows, columns expand with project count. */
+function computeGalleryLayout(count) {
+  const rows = 3
+  const cols = Math.max(1, Math.ceil(count / rows))
+  const density = Math.max(cols / 4, rows / 3)
+  const cardScale = Math.min(1, 1.08 / Math.sqrt(density))
+
+  return {
+    rows,
+    cols,
+    cardWidth: 2.4 * cardScale,
+    cardHeight: 3.2 * cardScale,
+    radius: 13 + Math.max(0, cols - 4) * 0.55,
+    thetaSpan: Math.PI * (1.35 + Math.max(0, cols - 4) * 0.22),
+    phiSpan: Math.PI / 4.2,
+    tagOffsetY: 1.55 * cardScale + 0.35,
+    titleOffsetY: -(1.55 * cardScale + 0.55),
+  }
+}
+
 function App() {
   const mountRef = useRef(null)
   const tagsRef = useRef(null)
@@ -222,10 +247,10 @@ function App() {
 
     const scene = new THREE.Scene()
     scene.background = new THREE.Color(0x050507)
-    scene.fog = new THREE.FogExp2(0x050507, 0.014)
+    scene.fog = new THREE.FogExp2(0x050507, 0.011)
     sceneRef.current = scene
 
-    const camera = new THREE.PerspectiveCamera(70, w / h, 0.1, 100)
+    const camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 100)
     camera.position.set(0, 0, 0)
     cameraRef.current = camera
 
@@ -257,13 +282,20 @@ function App() {
     scene.add(cardGroup)
     cardGroupRef.current = cardGroup
 
-    const radius = 13
-    const rows = 3
-    const cols = 4
-    const thetaSpan = Math.PI * 1.35
-    const phiSpan = Math.PI / 4.2
+    const layout = computeGalleryLayout(projects.length)
+    const {
+      rows,
+      cols,
+      cardWidth,
+      cardHeight,
+      radius,
+      thetaSpan,
+      phiSpan,
+      tagOffsetY,
+      titleOffsetY,
+    } = layout
 
-    const geometry = createRoundedPlaneGeometry(2.4, 3.2, 0.28, 12)
+    const geometry = createRoundedPlaneGeometry(cardWidth, cardHeight, 0.22 * (cardWidth / 2.4), 12)
     const backingMaterial = new THREE.MeshBasicMaterial({
       color: 0x0a0a0c,
       transparent: true,
@@ -306,8 +338,12 @@ function App() {
       const row = Math.floor(i / cols)
       const col = i % cols
 
-      const theta = -thetaSpan / 2 + (col / (cols - 1)) * thetaSpan
-      const phi = -phiSpan / 2 + (row / (rows - 1)) * phiSpan
+      const theta = cols === 1
+        ? 0
+        : -thetaSpan / 2 + (col / (cols - 1)) * thetaSpan
+      const phi = rows === 1
+        ? 0
+        : -phiSpan / 2 + (row / (rows - 1)) * phiSpan
 
       const x = radius * Math.cos(phi) * Math.sin(theta)
       const y = radius * Math.sin(phi)
@@ -325,14 +361,23 @@ function App() {
       cardGroup.add(mesh)
       cardMeshes.push(mesh)
 
-      const overlay = document.createElement('div')
-      overlay.className = 'card-overlay'
-      overlay.innerHTML = `
-        <div class="card-tags-row">${project.tags.map((t) => `<span class="tag-pill">${t}</span>`).join('')}</div>
-        <div class="card-title">${project.title}</div>
+      const tagsOverlay = document.createElement('div')
+      tagsOverlay.className = 'card-overlay card-overlay-tags'
+      tagsOverlay.innerHTML = `
+        <div class="card-tags-row">${project.tags.slice(0, 2).map((t) => `<span class="tag-pill">${t}</span>`).join('')}</div>
       `
-      tagsRef.current?.appendChild(overlay)
-      mesh.userData.overlayEl = overlay
+      tagsRef.current?.appendChild(tagsOverlay)
+
+      const titleOverlay = document.createElement('div')
+      titleOverlay.className = 'card-overlay card-overlay-title'
+      titleOverlay.innerHTML = `
+        <div class="card-title">${truncateTitle(project.title)}</div>
+        ${project.tags.length > 2 ? `<div class="card-tags-row card-tags-below">${project.tags.slice(2).map((t) => `<span class="tag-pill tag-pill-muted">${t}</span>`).join('')}</div>` : ''}
+      `
+      tagsRef.current?.appendChild(titleOverlay)
+
+      mesh.userData.tagsOverlayEl = tagsOverlay
+      mesh.userData.titleOverlayEl = titleOverlay
 
       if (skipStagger) {
         mesh.scale.set(1, 1, 1)
@@ -353,7 +398,8 @@ function App() {
 
     const labelMeshes = []
     floatingLabels.forEach((label, i) => {
-      const theta = -thetaSpan / 2 + (i / (floatingLabels.length - 1)) * thetaSpan * 1.25 + 0.2
+      const denom = Math.max(floatingLabels.length - 1, 1)
+      const theta = -thetaSpan / 2 + (i / denom) * thetaSpan * 1.18 + 0.15
       const phi = (Math.sin(i * 2.1) * 0.5) * phiSpan * 1.3
       const r = radius * 1.08
 
@@ -373,31 +419,36 @@ function App() {
     const worldPos = new THREE.Vector3()
     const worldQuat = new THREE.Quaternion()
 
+    function placeOverlay(mesh, offsetY, el) {
+      mesh.getWorldPosition(worldPos)
+      mesh.getWorldQuaternion(worldQuat)
+
+      const offset = new THREE.Vector3(0, offsetY, 0.08).applyQuaternion(worldQuat)
+      const projected = worldPos.clone().add(offset)
+      projected.project(camera)
+
+      const x = (projected.x * 0.5 + 0.5) * window.innerWidth
+      const y = (-projected.y * 0.5 + 0.5) * window.innerHeight
+
+      el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
+      el.classList.add('visible')
+
+      const inFront = projected.z < 1
+      const dist = worldPos.distanceTo(camera.position)
+      const opacity = inFront ? Math.max(0.2, Math.min(1, 1 - (dist - 10) / 8)) : 0
+      el.style.opacity = hoveredCardRef.current === mesh ? 1 : opacity
+    }
+
     function projectOverlays() {
       cardMeshes.forEach((mesh) => {
         if (!mesh.visible) {
-          mesh.userData.overlayEl.classList.remove('visible')
+          mesh.userData.tagsOverlayEl?.classList.remove('visible')
+          mesh.userData.titleOverlayEl?.classList.remove('visible')
           return
         }
 
-        mesh.getWorldPosition(worldPos)
-        mesh.getWorldQuaternion(worldQuat)
-
-        const titleOffset = new THREE.Vector3(0, -2.0, 0.08).applyQuaternion(worldQuat)
-        const titlePos = worldPos.clone().add(titleOffset)
-        titlePos.project(camera)
-
-        const x = (titlePos.x * 0.5 + 0.5) * window.innerWidth
-        const y = (-titlePos.y * 0.5 + 0.5) * window.innerHeight
-
-        const el = mesh.userData.overlayEl
-        el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
-        el.classList.add('visible')
-
-        const inFront = titlePos.z < 1
-        const dist = worldPos.distanceTo(camera.position)
-        const opacity = inFront ? Math.max(0.25, Math.min(1, 1 - (dist - 10) / 8)) : 0
-        el.style.opacity = hoveredCardRef.current === mesh ? 1 : opacity
+        placeOverlay(mesh, tagOffsetY, mesh.userData.tagsOverlayEl)
+        placeOverlay(mesh, titleOffsetY, mesh.userData.titleOverlayEl)
       })
 
       labelMeshes.forEach(({ el, pos }) => {
