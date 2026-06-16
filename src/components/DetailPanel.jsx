@@ -91,7 +91,7 @@ export default function DetailPanel({
                 ))}
               </div>
               <button className="btn-case-study" onClick={() => onCaseStudy(project)}>
-                View Case Study →
+                View on GitHub →
               </button>
             </div>
           </>
